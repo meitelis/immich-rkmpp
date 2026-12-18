@@ -1,7 +1,7 @@
 {
   "repository": "https://github.com/immich-app/immich.git",
-  "version": "3.4.2",
-  "tag": "v3.4.2",
-  "commit": "b6b4b80df113656bfa4872cab31c7319e89438a9",
-  "runtimeImage": "ghcr.io/immich-app/immich-server:v3.4.2@sha256:fc880c1bf665b4aab1e74c15e56ab871225989cd546536e6b77e771869af06bd"
+  "version": "3.4.3",
+  "tag": "v3.4.3",
+  "commit": "3cda48cf1587ab1d7bece6a52418bc78b4f98789",
+  "runtimeImage": "ghcr.io/immich-app/immich-server:v3.4.3@sha256:28d427a66d98fd2812211fb596639eab213d3450472b458601cf8de8d2e81440"
 }

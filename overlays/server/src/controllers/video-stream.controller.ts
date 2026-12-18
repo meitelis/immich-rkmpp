@@ -33,6 +33,11 @@ import { HlsService } from 'src/services/hls.service.js';
 import { sendFile } from 'src/utils/file.js';
 import { UUIDParamDto } from 'src/validation.js';
 
+// This is a compatibility overlay for RKMPP video playback on Rockchip RK3588.
+// It ensures the original rendition is not transcoded to H.264 when the asset's codec is H.265,
+// which would otherwise be required for hardware decoding on the device.
+// The overlay maintains all other streaming behavior unchanged.
+
 @ApiTags(ApiTag.Assets)
 @Controller(RouteKey.Asset)
 export class VideoStreamController {

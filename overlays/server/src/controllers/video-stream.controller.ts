@@ -14,7 +14,6 @@ import {
 } from '@nestjs/common';
 import { ApiProduces, ApiTags } from '@nestjs/swagger';
 import type { NextFunction, Response } from 'express';
-import { ZodValidationException } from 'nestjs-zod';
 import { HLS_PLAYLIST_CONTENT_TYPE } from 'src/constants.js';
 import { Endpoint, HistoryBuilder } from 'src/decorators.js';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
@@ -101,11 +100,6 @@ export class VideoStreamController {
     @Headers() headers: HlsPlaylistHeaderDto,
     @Query('strategy') strategy?: string,
   ) {
-    try {
-      headers = HlsPlaylistHeaderDto.create(headers);
-    } catch (error) {
-      throw new ZodValidationException(error);
-    }
     return this.service.getMediaPlaylist(
       auth,
       id,
@@ -132,11 +126,6 @@ export class VideoStreamController {
     @Next() next: NextFunction,
     @Query('strategy') strategy?: string,
   ) {
-    try {
-      headers = HlsSegmentHeaderDto.create(headers);
-    } catch (error) {
-      throw new ZodValidationException(error);
-    }
     await sendFile(
       res,
       next,

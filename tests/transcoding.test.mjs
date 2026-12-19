@@ -46,7 +46,7 @@ vm.runInContext(
 
 const metadata = {
   packets: { packetCount: 120, totalDuration: 4 },
-  videoStream: { timeBase: 1 },
+  videoStream: { timeBase: 1, timeBaseNum: 1 },
   originalPath: '/fixture/video.mp4',
 };
 const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
@@ -141,7 +141,7 @@ test('AAC compatibility analysis is shared by overlapping quality starts and sel
 
 const playbackPlan = { segments: [{ start: 0, duration: 2 }, { start: 2, duration: 2 }],
   audio: true, duration: 4, original: { codec: 'avc1.640028', bitrate: 4_000_000 }, bitrates: { 0: 1_000_000, 1: 2_000_000 } };
-const playbackMetadata = { ...metadata, videoStream: { timeBase: 1, index: 0, width: 1920, height: 1080, codecName: 'h264' }, audioStream: storedAudio };
+const playbackMetadata = { ...metadata, videoStream: { timeBase: 1, timeBaseNum: 1, index: 0, width: 1920, height: 1080, codecName: 'h264' }, audioStream: storedAudio };
 
 test('Memories video quality switches retain the same independent audio worker', async () => {
   const h = await setup({ playback: playbackPlan });

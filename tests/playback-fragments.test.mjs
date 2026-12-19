@@ -75,7 +75,7 @@ for (const codec of ['h264', 'hevc']) {
         const timeBase = Number(stream.time_base.split('/')[1]);
         const totalDuration = info.packets.reduce((sum, packet) => sum + Number(packet.duration), 0);
         const metadata = { ...video, rotation: 0, width: stream.width, height: stream.height,
-          timeBase, frameCount: info.packets.length, pixelFormat: 'yuv420p', colorTransfer: 1 };
+          timeBase, timeBaseNum: Number(stream.time_base.split("/")[0]), frameCount: info.packets.length, pixelFormat: 'yuv420p', colorTransfer: 1 };
         const config = compiledMedia.BaseConfig.create({ accel: 'disabled', targetVideoCodec: 'h264',
           targetAudioCodec: 'aac', targetResolution: '180', tonemap: 'disabled', preset: 'ultrafast',
           crf: 23, cqMode: 'auto', maxBitrate: '0', twoPass: false, threads: 2, bframes: 0, refs: 0, gopSize: 275 },

@@ -20,7 +20,7 @@ const stripImports = (source) => source.replace(/^import[\s\S]*?from\s+['"][^'"]
 const script = (source) => stripTypeScriptTypes(stripImports(source), { mode: 'transform' }).replace(/\bexport\s+/g, '');
 const dtoContext = vm.createContext({
   z,
-  createZodDto: (schema) => class { static create(value) { return schema.parse(value); } },
+  createZodDto: (schema) => class { static create(value) { return z.object(schema).parse(value); } },
   ImmichHeader: { HlsInitSegment: 'x-immich-hls-init-segment', HlsPosition: 'x-immich-hls-position' },
 });
 vm.runInContext(`${script(readFileSync(dtoPath, 'utf8'))}\n;globalThis.QueryDto = HlsMainPlaylistQueryDto;`, dtoContext);
@@ -73,7 +73,7 @@ function setup({ codecs = ['h264', 'hevc'], resolutions = [480, 720, 1080], enab
   sut.requireAccess = async (access) => accesses.push(access);
   sut.getConfig = async () => ({ ffmpeg: { realtime: { enabled, videoCodecs: codecs, resolutions } } });
   sut.videoStreamRepository = { getForMainPlaylist: async () => ({
-    videoStream: { width, height, timeBase: 1 },
+    videoStream: { width, height, timeBase: 1, timeBaseNum: 1 },
     packets: { packetCount: 300, totalDuration: 10, outputFrames: 300 },
   }) };
   sut.cryptoRepository = { randomUUID: () => sessionId };
@@ -88,7 +88,7 @@ async function memories({ copy = 'avc', codec = 'h264', grid = true } = {}) {
   const h = setup();
   h.sut.getConfig = async () => ({ ffmpeg: { accel: 'rkmpp', realtime: { enabled: true, videoCodecs: ['h264', 'hevc'], resolutions: [480, 720, 1080] } } });
   const asset = { originalPath: '/private/source.mp4', format: { bitrate: 6_000_000 },
-    videoStream: { index: 0, width: 1920, height: 1080, timeBase: 1, codecName: codec, profile: codec === 'h264' ? 100 : 1,
+    videoStream: { index: 0, width: 1920, height: 1080, timeBase: 1, timeBaseNum: 1, codecName: codec, profile: codec === 'h264' ? 100 : 1,
       level: codec === 'h264' ? 40 : 120, colorTransfer: 1, dvProfile: null, pixelFormat: 'yuv420p', rotation: 0, bitrate: 5_000_000 },
     audioStream: { index: 1, codecName: 'flac', bitrate: 1_000_000 },
     packets: { packetCount: 300, totalDuration: 10, outputFrames: 300 } };

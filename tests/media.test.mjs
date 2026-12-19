@@ -89,7 +89,7 @@ const argument = (args, name) => args[args.indexOf(name) + 1];
 
 test('Memories hardware commands keep video on its source grid without muxed audio or process suspension', () => {
   const args = handler(false, { gopSize: 330, maxBitrate: '1200k' }, { strictGop: true, lowLatency: true }).getHlsCommand({
-    inputPath: '/fixture.mp4', packetCount: 300, timeBase: 1, totalDuration: 10,
+    inputPath: '/fixture.mp4', packetCount: 300, timeBase: 1, timeBaseNum: 1, totalDuration: 10,
     segmentDuration: 2, initFilename: 'init.mp4', segmentFilename: '/hls/seg_%d.m4s',
     startSegment: 1, seekSeconds: 0.00001, playlistFilename: '/hls/playlist.m3u8', target: 'ALL',
     playback: { starts: [0, 2.04, 4.08, 6.12, 8.16], start: 2.04, duration: 10 },
@@ -124,7 +124,7 @@ test('HLS hardware levels match the rendition dimensions and exact frame rate', 
     for (const [codec, expected] of [['h264', avcLevel], ['hevc', hevcLevel]]) {
       const sut = handler(false, { targetResolution: String(resolution), targetVideoCodec: codec });
       const args = sut.getHlsCommand({
-        inputPath: '/fixture.mp4', packetCount: fps * 12, timeBase: 1, totalDuration: 12,
+        inputPath: '/fixture.mp4', packetCount: fps * 12, timeBase: 1, timeBaseNum: 1, totalDuration: 12,
         segmentDuration: 2, initFilename: 'init.mp4', segmentFilename: '/hls/seg_%d.m4s',
         startSegment: 0, playlistFilename: '/hls/playlist.m3u8', target: TranscodeTarget.All,
       }, video({ width: 3840, height: 2160, colorTransfer: 1 }));
@@ -162,7 +162,7 @@ for (const mali of [false, true]) {
 
 for (const codec of ['hevc', 'h264']) {
   const hlsOptions = {
-    inputPath: '/fixture.mp4', packetCount: 300, timeBase: 1, totalDuration: 10,
+    inputPath: '/fixture.mp4', packetCount: 300, timeBase: 1, timeBaseNum: 1, totalDuration: 10,
     segmentDuration: 2, initFilename: 'init.mp4', segmentFilename: '/hls/seg_%d.m4s',
     startSegment: 3, seekSeconds: 5.983333, playlistFilename: '/hls/playlist.m3u8', target: TranscodeTarget.All,
   };
@@ -190,7 +190,7 @@ for (const codec of ['hevc', 'h264']) {
 
   test(`${codec} copied AAC trims fractional-rate seeks without rewriting timestamps or initial packets`, () => {
     const sut = handler(false, { targetVideoCodec: codec });
-    const fractionalOptions = { ...hlsOptions, packetCount: 300, timeBase: 30_000, totalDuration: 300_300 };
+    const fractionalOptions = { ...hlsOptions, packetCount: 300, timeBase: 30_000, timeBaseNum: 1, totalDuration: 300_300 };
     const args = plain(sut.getHlsCommand(fractionalOptions, video({ colorTransfer: 1 }), compatibleAudio));
     const fps = 300 * 30_000 / 300_300;
     const boundary = 3 * Math.ceil(2 * fps) / fps;
@@ -232,7 +232,7 @@ for (const codec of ['hevc', 'h264']) {
       seekSeconds: 5.983333,
       inputPath: '/fixture.mp4',
       packetCount: 300,
-      timeBase: 1,
+      timeBase: 1, timeBaseNum: 1,
       totalDuration: 10,
       segmentDuration: 2,
       initFilename: 'init.mp4',
@@ -259,3 +259,13 @@ for (const codec of ['hevc', 'h264']) {
     assert.equal(argument(command.outputOptions, '-c:v'), `${codec}_rkmpp`);
   });
 }
+
+test("RKMPP applies a single physical rotation before packaging fragments", () => {
+  for (const [angle, transpose] of [[90, "cclock"], [-90, "clock"], [180, "reversal"]]) {
+    const stream = video({width: 3840, height: 2160, colorTransfer: 1, rotation: angle});
+    const hw = handler(false);
+    assert.equal(argument(hw.getBaseInputOptions(stream), "-display_rotation"), "0");
+    assert.equal(hw.getFilterOptions(stream)[0], "vpp_rkrga=-2:1080:transpose=" + transpose + ":format=nv12:afbc=1:async_depth=4");
+  }
+  assert.ok(!handler(false).getBaseInputOptions(video()).includes("-display_rotation"));
+});

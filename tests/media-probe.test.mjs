@@ -17,7 +17,12 @@ const probeData = {
   ],
 };
 const context = vm.createContext({ probe: async () => probeData, AacProfile: { Lc: 2, HeAac: 5 } });
-vm.runInContext(stripTypeScriptTypes(`class Probe { ${method}
+vm.runInContext(stripTypeScriptTypes(`class Probe {   private isFragmented({ format, streams }: FfprobeData): boolean {
+    const video = streams.find((stream) => stream.codec_type === 'video' && !stream.disposition?.attached_pic);
+    return format.format_long_name === 'QuickTime / MOV' && !!video && this.parseInt(video.nb_frames) === 0;
+  }
+
+${method}
   parseInt(value) { return Number.parseInt(value) || 0; }
   parseFloat(value) { return Number.parseFloat(value) || 0; }
   compareStreams() { return 0; }

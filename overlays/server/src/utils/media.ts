@@ -4,6 +4,7 @@ import {
   type CodecLevel,
   H264_LEVELS,
   HEVC_LEVELS,
+  SOFTWARE_VIDEO_ENCODER,
   SUPPORTED_HWA_CODECS,
 } from 'src/constants.js';
 import { ConfigFFmpegDto } from 'src/dtos/config.dto.js';
@@ -13,6 +14,7 @@ import {
   ColorMatrix,
   ColorPrimaries,
   ColorTransfer,
+  DvSignalCompatibility,
   ToneMapping,
   TranscodeHardwareAcceleration,
   TranscodeTarget,
@@ -154,6 +156,8 @@ export class BaseConfig implements VideoCodecSWConfig {
         'faststart',
         '-fps_mode',
         'passthrough',
+        '-enc_time_base:v',
+        'filter',
         '-v',
         'verbose',
       ],
@@ -201,7 +205,7 @@ export class BaseConfig implements VideoCodecSWConfig {
       ...this.getEncoderOptions(),
       '-copyts',
       '-r',
-      `${options.packetCount * options.timeBase}/${options.totalDuration}`,
+      `${options.packetCount * options.timeBase}/${options.totalDuration * (options.timeBaseNum ?? 1)}`,
       '-avoid_negative_ts',
       'disabled',
       '-f',
@@ -249,7 +253,7 @@ export class BaseConfig implements VideoCodecSWConfig {
       // Input accurate_seek only trims decoded streams. Copied AAC would retain
       // keyframe preroll, replaying old audio after a cold quality change. Drop
       // only packets before the exact shared GOP boundary; keep payloads/PTS.
-      const fps = (options.packetCount * options.timeBase) / options.totalDuration;
+      const fps = (options.packetCount * options.timeBase) / (options.totalDuration * (options.timeBaseNum ?? 1));
       const boundary = (options.startSegment * Math.ceil(options.segmentDuration * fps)) / fps;
       args.push('-bsf:a', `noise=amount=0:drop=lt(pts*tb\\,${boundary})`);
     }
@@ -446,13 +450,13 @@ export class BaseConfig implements VideoCodecSWConfig {
     };
   }
 
-  getToneMapping(videoStream: VideoStreamInfo) {
+  getToneMapping(videoStream: VideoStreamInfo, format = 'yuv420p') {
     if (!this.shouldToneMap(videoStream)) {
       return [];
     }
 
     const { primaries, transfer, matrix } = this.getColors();
-    const options = `tonemapx=tonemap=${this.config.tonemap}:desat=0:p=${primaries}:t=${transfer}:m=${matrix}:r=pc:peak=100:format=yuv420p`;
+    const options = `tonemapx=tonemap=${this.config.tonemap}:desat=0:p=${primaries}:t=${transfer}:m=${matrix}:r=pc:peak=100:format=${format}`;
     return [options];
   }
 
@@ -461,7 +465,7 @@ export class BaseConfig implements VideoCodecSWConfig {
   }
 
   getVideoCodec(): string {
-    return this.config.targetVideoCodec;
+    return SOFTWARE_VIDEO_ENCODER[this.config.targetVideoCodec];
   }
 
   getBFrames() {
@@ -564,19 +568,20 @@ export class ThumbnailConfig extends BaseConfig {
     return options;
   }
 
+  // The first frame, which playback starts on, as an uncompressed 16-bit PNG. Its cICP chunk keeps the frame's light,
+  // so the image pipeline makes HDR previews from it as it does from photos.
   getBaseOutputOptions() {
-    return ['-fps_mode', 'vfr', '-frames:v', '1', '-update', '1'];
+    return ['-frames:v', '1', '-c:v', 'png', '-compression_level', '0', '-f', 'image2pipe'];
   }
 
   getFilterOptions(videoStream: VideoStreamInfo): string[] {
-    return [
-      'fps=12:start_time=0:eof_action=pass:round=down',
-      'thumbnail=12',
-      String.raw`select=gt(scene\,0.1)-eq(prev_selected_n\,n)+isnan(prev_selected_n)+gt(n\,20)`,
-      'trim=end_frame=2',
-      'reverse',
-      ...super.getFilterOptions(videoStream),
-    ];
+    const filters = [];
+    if (videoStream.dvBlSignalCompatibilityId === DvSignalCompatibility.None) {
+      // Without a base layer of its own, the frame needs Dolby Vision's reshaping, which tonemapx applies.
+      filters.push('tonemapx=tonemap=none:p=bt2020:t=smpte2084:m=bt2020:r=pc:format=yuv420p10le');
+    }
+    filters.push('scale=flags=accurate_rnd+full_chroma_int:out_range=pc', 'format=rgb48be');
+    return filters;
   }
 
   getPresetOptions() {
@@ -589,10 +594,6 @@ export class ThumbnailConfig extends BaseConfig {
 
   eligibleForTwoPass() {
     return false;
-  }
-
-  getScaling(videoStream: VideoStreamInfo) {
-    return super.getScaling(videoStream) + ':flags=lanczos+accurate_rnd+full_chroma_int:out_range=pc';
   }
 }
 
@@ -661,10 +662,6 @@ export class VP9Config extends BaseConfig {
 }
 
 export class AV1Config extends BaseConfig {
-  getVideoCodec(): string {
-    return 'libsvtav1';
-  }
-
   getPresetOptions() {
     const speed = this.getPresetIndex() + 4; // Use 4 as slowest, giving us an effective range of 4-12 which is far more useful than 0-8
     if (speed >= 0) {
@@ -865,6 +862,15 @@ export class QsvSwDecodeConfig extends BaseHWConfig {
     return options;
   }
 
+  getToneMapping(videoStream: VideoStreamInfo) {
+    // Output nv12 when tone-mapping instead of having ffmpeg convert from yuv420p
+    const options = super.getToneMapping(videoStream, 'nv12');
+    if (options.length === 0 && videoStream.pixelFormat !== 'nv12') {
+      options.push('format=nv12');
+    }
+    return options;
+  }
+
   getPresetOptions() {
     let presetIndex = this.getPresetIndex();
     if (presetIndex < 0) {
@@ -999,6 +1005,15 @@ export class VaapiSwDecodeConfig extends BaseHWConfig {
     return options;
   }
 
+  getToneMapping(videoStream: VideoStreamInfo) {
+    // some drivers (e.g. Mesa radeonsi on AMD) reject yuv420p surfaces and FFmpeg doesn't auto-convert for VAAPI
+    const options = super.getToneMapping(videoStream, 'nv12');
+    if (options.length === 0 && videoStream.pixelFormat !== 'nv12') {
+      options.push('format=nv12');
+    }
+    return options;
+  }
+
   getPresetOptions() {
     let presetIndex = this.getPresetIndex();
     if (presetIndex < 0) {
@@ -1119,7 +1134,7 @@ export class RkmppSwDecodeConfig extends BaseHWConfig {
     }
 
     const { width, height } = this.shouldScale(video) ? getOutputSize(video, this.getTargetResolution(video)) : video;
-    const fps = (options.packetCount * options.timeBase) / options.totalDuration;
+    const fps = (options.packetCount * options.timeBase) / (options.totalDuration * (options.timeBaseNum ?? 1));
     const codec = getCodecString(this.config.targetVideoCodec, width, height, fps);
     const level =
       this.config.targetVideoCodec === VideoCodec.H264
@@ -1187,16 +1202,39 @@ export class RkmppSwDecodeConfig extends BaseHWConfig {
 }
 
 export class RkmppHwDecodeConfig extends RkmppSwDecodeConfig {
-  getBaseInputOptions() {
-    return ['-hwaccel', 'rkmpp', '-hwaccel_output_format', 'drm_prime', '-afbc', 'rga', '-noautorotate'];
+  // FFmpeg 8 drops the source display matrix on some fragmented outputs.
+  // Bake orthogonal rotations into the pixels once, on RGA.
+  private rotationFilter(video?: VideoStreamInfo) {
+    switch (video?.rotation) {
+      case 90:
+      case -270:
+        return "cclock";
+      case -90:
+      case 270:
+        return "clock";
+      case 180:
+      case -180:
+        return "reversal";
+      default:
+        return "";
+    }
   }
 
-  // -noautorotate keeps frames in their stored orientation
+  getBaseInputOptions(video?: VideoStreamInfo) {
+    const input = ["-hwaccel", "rkmpp", "-hwaccel_output_format", "drm_prime", "-afbc", "rga", "-noautorotate"];
+    if (this.rotationFilter(video)) input.push("-display_rotation", "0");
+    return input;
+  }
+
+  // The RGA filter scales the stored frame before applying the transpose.
   isFrameVertical(videoStream: VideoStreamInfo) {
     return videoStream.height > videoStream.width;
   }
 
   getFilterOptions(videoStream: VideoStreamInfo) {
+    const transpose = this.rotationFilter(videoStream);
+    const filter = transpose ? "vpp_rkrga" : "scale_rkrga";
+    const orient = transpose ? "transpose=" + transpose + ":" : "";
     if (this.shouldToneMap(videoStream)) {
       const { primaries, transfer, matrix } = this.getColors();
       // Preserve smaller sources while converting the surface for tone mapping.
@@ -1204,7 +1242,7 @@ export class RkmppHwDecodeConfig extends RkmppSwDecodeConfig {
       if (this.interfaces.mali) {
         return [
           // use RKMPP for scaling, OpenCL for tone mapping
-          `scale_rkrga=${scaling}format=p010:afbc=1:async_depth=4`,
+          `${filter}=${scaling}${orient}format=p010:afbc=1:async_depth=4`,
           'hwmap=derive_device=opencl:mode=read',
           `tonemap_opencl=format=nv12:r=pc:p=${primaries}:t=${transfer}:m=${matrix}:tonemap=${this.config.tonemap}:desat=0:tonemap_mode=lum:peak=100`,
           'hwmap=derive_device=rkmpp:mode=write:reverse=1',
@@ -1213,7 +1251,7 @@ export class RkmppHwDecodeConfig extends RkmppSwDecodeConfig {
       }
       return [
         // use RKMPP for scaling, CPU for tone mapping (only works on RK3588, which supports 10-bit output)
-        `scale_rkrga=${scaling}format=p010:afbc=1:async_depth=4`,
+        `${filter}=${scaling}${orient}format=p010:afbc=1:async_depth=4`,
         'hwdownload',
         'format=p010',
         `tonemapx=tonemap=${this.config.tonemap}:desat=0:p=${primaries}:t=${transfer}:m=${matrix}:r=pc:peak=100:format=yuv420p`,
@@ -1221,9 +1259,9 @@ export class RkmppHwDecodeConfig extends RkmppSwDecodeConfig {
       ];
     }
     if (this.shouldScale(videoStream)) {
-      return [`scale_rkrga=${this.getScaling(videoStream)}:format=nv12:afbc=1:async_depth=4`];
+      return [`${filter}=${this.getScaling(videoStream)}:${orient}format=nv12:afbc=1:async_depth=4`];
     }
     // Normalize 10-bit SDR surfaces even when the output size is unchanged.
-    return ['scale_rkrga=format=nv12:afbc=1:async_depth=4'];
+    return [`${filter}=${orient}format=nv12:afbc=1:async_depth=4`];
   }
 }

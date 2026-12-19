@@ -96,7 +96,7 @@ function videoMetadata(info) {
   const video = {
     index: stream.index, width: stream.width, height: stream.height, rotation: rotation(stream),
     codecName: stream.codec_name, profile: null, level: stream.level ?? null,
-    frameCount: packetCount, frameRate: rational(stream.avg_frame_rate), timeBase: timeDenominator,
+    frameCount: packetCount, frameRate: rational(stream.avg_frame_rate), timeBase: timeDenominator, timeBaseNum: timeNumerator,
     bitrate: Number(stream.bit_rate ?? 0), pixelFormat: stream.pix_fmt,
     colorPrimaries: stream.color_primaries === 'bt2020' ? 9 : 1,
     colorMatrix: stream.color_space === 'bt2020nc' ? 9 : 1,
@@ -164,7 +164,7 @@ try {
         initFilename: 'init.mp4', inputPath: input, packetCount: metadata.packets.packetCount,
         playlistFilename: path.join(directory, 'playlist.m3u8'), seekSeconds,
         segmentDuration: HLS_SEGMENT_DURATION, segmentFilename: path.join(directory, 'seg_%d.m4s'),
-        startSegment, target: TranscodeTarget.All, timeBase: metadata.video.timeBase,
+        startSegment, target: TranscodeTarget.All, timeBase: metadata.video.timeBase, timeBaseNum: metadata.video.timeBaseNum,
         totalDuration: metadata.packets.totalDuration,
         ...(playback ? { playback: { starts, start: startSegment * HLS_SEGMENT_DURATION, duration: totalSeconds } } : {}),
       }, metadata.video, playback ? undefined : metadata.audio);
